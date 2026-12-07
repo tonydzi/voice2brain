@@ -1,6 +1,9 @@
 import contextlib
+import importlib
 import io
+import os
 import unittest
+from unittest.mock import patch
 
 from _brain import BrainCase, ingest
 
@@ -56,6 +59,55 @@ class AutoTagsTest(unittest.TestCase):
 
 
 class WikiLinksTest(BrainCase):
+
+    def test_environment_variables_set_thresholds_on_import(self):
+        original_tokens = ingest.MIN_LINK_TOKENS
+        original_coverage = ingest.MIN_LINK_COVERAGE
+
+        try:
+            with patch.dict(
+                os.environ,
+                {
+                    "V2B_MIN_LINK_TOKENS": "2",
+                    "V2B_MIN_LINK_COVERAGE": "0.5",
+                },
+            ):
+                reloaded = importlib.reload(ingest)
+                self.assertEqual(reloaded.MIN_LINK_TOKENS, 2)
+                self.assertEqual(reloaded.MIN_LINK_COVERAGE, 0.5)
+        finally:
+            with patch.dict(os.environ, {}, clear=False):
+                os.environ.pop("V2B_MIN_LINK_TOKENS", None)
+                os.environ.pop("V2B_MIN_LINK_COVERAGE", None)
+                importlib.reload(ingest)
+                ingest.MIN_LINK_TOKENS = original_tokens
+                ingest.MIN_LINK_COVERAGE = original_coverage
+
+
+
+    def test_min_link_tokens_can_be_overridden_by_environment(self):
+        self.add_note("2026-08-02-alpha-bravo-charlie")
+
+        with patch.dict(os.environ, {"V2B_MIN_LINK_TOKENS": "2"}):
+            with patch.object(ingest, "MIN_LINK_TOKENS", 2):
+                links = ingest.wiki_links("alpha bravo")
+
+        self.assertEqual(links, ["2026-08-02-alpha-bravo-charlie"])
+
+    def test_min_link_coverage_can_be_overridden(self):
+        self.add_note("2026-08-02-alpha-bravo-charlie-delta")
+
+        with patch.object(ingest, "MIN_LINK_COVERAGE", 0.5):
+            links = ingest.wiki_links("alpha bravo charlie")
+
+        self.assertEqual(
+            links,
+            ["2026-08-02-alpha-bravo-charlie-delta"],
+        )
+
+
+
+
     def test_links_when_the_title_words_appear_in_the_text(self):
         self.add_note("2026-08-02-audit-pricing-again")
         links = ingest.wiki_links("we should audit pricing again before launch")
@@ -76,19 +128,49 @@ class WikiLinksTest(BrainCase):
         self.assertEqual(ingest.wiki_links("the budget review policy is fine"), [])
 
     def test_links_at_exactly_60_percent_coverage(self):
-        # 3 of 5 title words = 60%: the boundary itself must link
+        # 3 of 5 title words = exactly 60% coverage
         self.add_note("2026-08-02-quarterly-budget-review-travel-policy")
         links = ingest.wiki_links("the budget review policy is fine")
-        self.assertEqual(links, ["2026-08-02-quarterly-budget-review-travel-policy"])
+        self.assertEqual(
+            links,
+            ["2026-08-02-quarterly-budget-review-travel-policy"],
+        )
 
     def test_two_word_title_is_linkable_with_both_words(self):
         self.add_note("2026-08-02-fix-watchdog")
-        self.assertEqual(ingest.wiki_links("please fix the watchdog"),
-                         ["2026-08-02-fix-watchdog"])
+        self.assertEqual(
+            ingest.wiki_links("please fix the watchdog"),
+            ["2026-08-02-fix-watchdog"],
+        )
 
-    def test_one_word_title_never_links(self):
-        self.add_note("2026-08-02-pricing")
-        self.assertEqual(ingest.wiki_links("pricing pricing pricing"), [])
+    def test_links_to_a_distinctive_one_word_title(self):
+        self.add_note("2026-08-02-budget")
+        self.assertEqual(
+            ingest.wiki_links("we should review the budget today"),
+            ["2026-08-02-budget"],
+        )
+
+    def test_one_word_title_does_not_match_inside_another_word(self):
+        self.add_note("2026-08-02-budget")
+        self.assertEqual(
+            ingest.wiki_links("the budgeting process needs improvement"),
+            [],
+        )
+
+    def test_ambiguous_one_word_title_does_not_link(self):
+        self.add_note("2026-08-02-budget")
+        self.add_note("2026-08-03-weekly-budget")
+        self.assertEqual(
+            ingest.wiki_links("we should review the budget"),
+            [],
+        )
+
+    def test_one_word_title_shorter_than_five_characters_does_not_link(self):
+        self.add_note("2026-08-02-plan")
+        self.assertEqual(
+            ingest.wiki_links("we should review the plan"),
+            [],
+        )
 
     def test_no_notes_directory_means_no_links(self):
         self.assertEqual(ingest.wiki_links("anything at all"), [])
