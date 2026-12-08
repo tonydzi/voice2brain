@@ -99,10 +99,17 @@ def transcribe(path: Path) -> str:
 
 
 def main(argv: list[str]) -> None:
+    if "--help" in argv or "-h" in argv:
+        print(__doc__)
+        return
     to_stdout = "--stdout" in argv
     files = [Path(a) for a in argv if not a.startswith("--")]
     if not files:
         sys.exit(__doc__)
+    for path in files:
+        if path.suffix.lower() in AUDIO_EXT and not path.is_file():
+            print(f"[transcribe] no such file: {path}", file=sys.stderr)
+            raise SystemExit(2)
     for path in files:
         if path.suffix.lower() not in AUDIO_EXT:
             print(f"[transcribe] skip (not audio): {path}", file=sys.stderr)

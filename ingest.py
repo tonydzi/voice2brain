@@ -199,13 +199,20 @@ def ingest(text: str, source: str) -> Path:
 
 
 def main(argv: list[str]) -> None:
+    if "--help" in argv or "-h" in argv:
+        print(__doc__)
+        return
     if not argv:
         sys.exit(__doc__)
     if argv == ["-"]:
         ingest(sys.stdin.read(), source="stdin")
         return
-    for arg in argv:
-        path = Path(arg)
+    paths = [Path(arg) for arg in argv]
+    for path in paths:
+        if not path.is_file():
+            print(f"[ingest] no such file: {path}", file=sys.stderr)
+            raise SystemExit(2)
+    for path in paths:
         ingest(path.read_text(encoding="utf-8"), source=path.name)
 
 
