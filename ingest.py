@@ -65,9 +65,10 @@ def auto_tags(text: str, n: int = 5, floor: int = 3) -> list[str]:
         tags += [w for w, c in ranked if c < 2][: floor - len(tags)]
     return tags[:n]
 
-
-MIN_LINK_TOKENS = 3      # fewer shared words than this is a coincidence, not a reference
-MIN_LINK_COVERAGE = 0.6  # ...and they must cover most of the other note's title
+# Minimum shared title words and title coverage required for a wiki-link.
+# Override with V2B_MIN_LINK_TOKENS and V2B_MIN_LINK_COVERAGE.
+MIN_LINK_TOKENS = int(os.environ.get("V2B_MIN_LINK_TOKENS", "3"))
+MIN_LINK_COVERAGE = float(os.environ.get("V2B_MIN_LINK_COVERAGE", "0.6"))
 
 
 def existing_titles() -> dict[str, frozenset]:
@@ -85,23 +86,38 @@ def existing_titles() -> dict[str, frozenset]:
 def wiki_links(text: str) -> list[str]:
     """Link when the text really refers to another note.
 
-    Substring matching on the slug does not work and this was measured, not guessed:
-    a slug is stopword-stripped ("audit-pricing-again") while prose is not
-    ("the audit pricing again"), so the literal slug almost never occurs in a
-    sentence and every note came out with zero links. Word-overlap survives the
-    difference: enough of the other note's distinctive words, present in this text.
+    Multi-word titles use the existing word-overlap thresholds.
+    One-word titles link only when their word is distinctive:
+    at least five characters long and present in exactly one title.
     """
     words = set(re.findall(r"[\w]{3,}", text.lower(), re.UNICODE))
+    titles = existing_titles()
+
+    # Count how many note titles contain each word.
+    title_word_counts = Counter(
+        word for title_words in titles.values() for word in title_words
+    )
+
     out = []
-    for stem, title_words in existing_titles().items():
-        if len(title_words) < 2:
-            continue                      # a one-word title matches half the world
-        # A short title can never reach MIN_LINK_TOKENS, so it would be unlinkable
-        # forever ("fix the watchdog" -> 2 words). Ask it for all of its words instead.
+    for stem, title_words in titles.items():
+        if len(title_words) == 1:
+            word = next(iter(title_words))
+
+            # Avoid short or ambiguous one-word titles.
+            if len(word) < 5 or title_word_counts[word] != 1:
+                continue
+
+            # `words` contains complete tokens, not substrings.
+            if word in words:
+                out.append(stem)
+            continue
+
+        # Keep the existing behaviour for titles with 2+ words.
         need = min(MIN_LINK_TOKENS, len(title_words))
         hits = title_words & words
         if len(hits) >= need and len(hits) / len(title_words) >= MIN_LINK_COVERAGE:
             out.append(stem)
+
     return sorted(out)
 
 
