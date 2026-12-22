@@ -107,7 +107,7 @@ def main(argv: list[str]) -> None:
     if not files:
         sys.exit(__doc__)
     for path in files:
-        if path.suffix.lower() in AUDIO_EXT and not path.is_file():
+        if not path.is_file():
             print(f"[transcribe] no such file: {path}", file=sys.stderr)
             raise SystemExit(2)
     for path in files:
