@@ -87,6 +87,9 @@ def search_scan(query: str, top: int) -> list[tuple[float, str]]:
 
 
 def main(argv: list[str]) -> None:
+    if "--help" in argv or "-h" in argv:
+        print(__doc__)
+        return
     top = 5
     if "--top" in argv:
         i = argv.index("--top")
